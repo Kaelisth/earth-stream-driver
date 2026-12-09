@@ -1,6 +1,7 @@
 import type { TileStreamStats } from '../map/types';
 import { ROAD_FLAG_BRIDGE, ROAD_FLAG_ONEWAY, ROAD_FLAG_TUNNEL } from '../map/types';
 import type { VehicleRoadTelemetry } from '../vehicle/TestVehicle';
+import type { AtmospherePreset } from '../visuals/Atmosphere';
 
 export interface HUDFrame {
   fps: number;
@@ -21,6 +22,9 @@ export interface HUDFrame {
 export class DebugHUD {
   private readonly button: HTMLButtonElement;
   private readonly debugButton: HTMLButtonElement;
+  private readonly timeButton: HTMLButtonElement;
+  private readonly wetButton: HTMLButtonElement;
+  private readonly qualityButton: HTMLButtonElement;
   private readonly panel: HTMLElement;
   private readonly visibilityButton: HTMLButtonElement;
   private readonly fields = new Map<string, HTMLElement>();
@@ -28,6 +32,9 @@ export class DebugHUD {
   constructor() {
     this.button = this.required<HTMLButtonElement>('source-toggle');
     this.debugButton = this.required<HTMLButtonElement>('road-debug-toggle');
+    this.timeButton = this.required<HTMLButtonElement>('time-toggle');
+    this.wetButton = this.required<HTMLButtonElement>('wet-toggle');
+    this.qualityButton = this.required<HTMLButtonElement>('quality-toggle');
     this.panel = this.required<HTMLElement>('debug-panel');
     this.visibilityButton = this.required<HTMLButtonElement>('hud-toggle');
     this.visibilityButton.addEventListener('click', () => {
@@ -55,6 +62,27 @@ export class DebugHUD {
       handler();
       this.debugButton.blur();
     });
+  }
+
+  onTimeToggle(handler: () => void): void {
+    this.timeButton.addEventListener('click', () => handler());
+  }
+
+  onWetToggle(handler: () => void): void {
+    this.wetButton.addEventListener('click', () => handler());
+  }
+
+  onQualityToggle(handler: () => void): void {
+    this.qualityButton.addEventListener('click', () => handler());
+  }
+
+  setVisualState(state: { preset: AtmospherePreset; wetRoad: boolean; fast: boolean }): void {
+    const presetName = state.preset === 'night' ? '深夜' : state.preset === 'dusk' ? '黄昏' : '白天';
+    this.timeButton.textContent = `T ${presetName}`;
+    this.wetButton.textContent = state.wetRoad ? '湿路 开' : '湿路 关';
+    this.wetButton.setAttribute('aria-pressed', String(state.wetRoad));
+    this.qualityButton.textContent = state.fast ? 'Fast 画质' : 'High 画质';
+    this.qualityButton.setAttribute('aria-pressed', String(!state.fast));
   }
 
   setRoadDebugEnabled(enabled: boolean): void {

@@ -33,7 +33,10 @@ button { font: inherit; }
   background: rgba(20, 27, 31, 0.9);
   box-shadow: 0 14px 40px rgba(20, 27, 31, 0.18);
   backdrop-filter: blur(14px);
-  pointer-events: none;
+  pointer-events: auto;
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .hud-heading {
@@ -399,4 +402,26 @@ kbd {
 
 @media (hover: none) and (pointer: coarse) and (max-height: 500px) {
   .handbrake-button { width: 64px; height: 64px; bottom: max(120px, calc(env(safe-area-inset-bottom) + 100px)); }
+}
+
+.visual-button {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid rgba(237, 240, 237, 0.18);
+  border-radius: 6px;
+  background: rgba(237, 240, 237, 0.05);
+  color: #d9dfdc;
+  cursor: pointer;
+  pointer-events: auto;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+
+.visual-button:hover { background: rgba(237, 240, 237, 0.12); }
+.visual-button[aria-pressed="false"] { color: #9ca7aa; }
+.visual-button:focus-visible { outline: 2px solid #f1f2ee; outline-offset: 3px; }
+
+@media (hover: none) and (pointer: coarse) {
+  .visual-button { min-height: 44px; }
 }
