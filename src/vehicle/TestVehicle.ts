@@ -3,6 +3,7 @@ import type { OriginManager } from '../core/OriginManager';
 import type { RoadIndex, RoadMatch } from '../map/RoadIndex';
 import { roadClassName } from '../map/RoadIndex';
 import type { RoadCenterlineEvent } from '../map/types';
+import { CarModel } from './CarModel';
 
 const DRIVE_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD',
@@ -61,11 +62,15 @@ export class TestVehicle {
   readonly velocity = new THREE.Vector3();
   speed = 0;
   heading = 0;
+  steering = 0;
+  braking = false;
+  handbrake = false;
   currentLayer: number | null = null;
   currentRoad: RoadMatch | null = null;
   scraping = false;
   offRoadDistance = Number.POSITIVE_INFINITY;
 
+  private readonly car = new CarModel();
   private readonly keys = new Set<string>();
   private touchForward = 0;
   private touchSteering = 0;
@@ -79,6 +84,7 @@ export class TestVehicle {
   private recoveryRequested = false;
   private roadDisrupted = false;
   private recovery: RecoveryState | null = null;
+  private nightFactor = 1;
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (!DRIVE_KEYS.has(event.code)) return;
@@ -103,21 +109,7 @@ export class TestVehicle {
     this.object.name = 'stage-2-test-vehicle';
     this.visual.name = 'vehicle-visual-suspension';
     this.object.add(this.visual);
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(1.85, 0.72, 4.1),
-      new THREE.MeshStandardMaterial({ color: 0x33414b, roughness: 0.62, metalness: 0.08 }),
-    );
-    body.position.y = 0.52;
-    this.visual.add(body);
-
-    const noseGeometry = new THREE.ConeGeometry(0.52, 1.15, 3);
-    noseGeometry.rotateX(-Math.PI / 2);
-    const nose = new THREE.Mesh(
-      noseGeometry,
-      new THREE.MeshStandardMaterial({ color: 0xe89b52, roughness: 0.58 }),
-    );
-    nose.position.set(0, 0.9, -1.7);
-    this.visual.add(nose);
+    this.visual.add(this.car.group);
 
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp, { passive: false });
@@ -135,6 +127,10 @@ export class TestVehicle {
 
   setTouchHandbrake(active: boolean): void {
     this.touchHandbrake = active;
+  }
+
+  setNightFactor(factor: number): void {
+    this.nightFactor = factor;
   }
 
   handleRoadEvent(event: RoadCenterlineEvent): void {
@@ -209,6 +205,7 @@ export class TestVehicle {
       }
       if (this.recovery) break;
       this.updateVisuals(substep, controls.steering, controls.handbrake);
+      this.worldPosition.y = this.roadHeight;
     }
   }
 
@@ -236,16 +233,15 @@ export class TestVehicle {
     return this.recovery !== null;
   }
 
-  dispose(): void {
+  get assetReady(): boolean {
+    return this.car.ready;
+  }
+
+  async dispose(): Promise<void> {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
-    this.object.traverse((child) => {
-      if (!(child instanceof THREE.Mesh)) return;
-      child.geometry.dispose();
-      const materials = Array.isArray(child.material) ? child.material : [child.material];
-      for (const material of materials) material.dispose();
-    });
+    await this.car.dispose();
   }
 
   private updateControl(dt: number): { steering: number; handbrake: boolean } {
@@ -254,6 +250,9 @@ export class TestVehicle {
     const forwardInput = clamp(keyboardForward + this.touchForward, -1, 1);
     const steering = clamp(keyboardSteering + this.touchSteering, -1, 1);
     const handbrake = this.down('Space') || this.touchHandbrake;
+    this.steering = steering;
+    this.handbrake = handbrake;
+    this.braking = handbrake || (forwardInput < 0 && this.speed > 0.5);
     const highSpeed = this.down('ShiftLeft', 'ShiftRight') || this.touchHighSpeed;
     const maximumForward = highSpeed ? 120 / 3.6 : 60 / 3.6;
     let targetSpeed = forwardInput >= 0 ? maximumForward * forwardInput : 6 * forwardInput;
@@ -299,6 +298,7 @@ export class TestVehicle {
     }
     this.speed = this.velocity.dot(this.forward);
     this.roadHeight = damp(this.roadHeight, match.point.y + 0.04, 10, 0.016);
+    this.worldPosition.y = this.roadHeight;
     this.currentLayer = segment.layer;
     this.currentRoad = match;
     this.scraping = true;
@@ -333,6 +333,7 @@ export class TestVehicle {
     this.heading = lerpAngle(this.recovery.startHeading, this.recovery.targetHeading, t);
     this.forward.set(Math.sin(this.heading), 0, -Math.cos(this.heading));
     this.roadHeight = damp(this.roadHeight, this.recovery.target.point.y + 0.04, 8, dt);
+    this.worldPosition.y = this.roadHeight;
     this.currentRoad = this.recovery.target;
     this.offRoadDistance = this.recovery.target.distance * (1 - t);
     if (linear >= 1) {
@@ -351,6 +352,13 @@ export class TestVehicle {
     this.visual.rotation.z = this.roll;
     this.visual.rotation.x = this.pitch;
     this.object.rotation.y = -this.heading;
+    this.car.update(dt, {
+      steering,
+      braking: this.braking,
+      handbrake,
+      speed: this.velocity.length(),
+      nightFactor: this.nightFactor,
+    });
   }
 
   private headingForMatch(match: RoadMatch): number {
