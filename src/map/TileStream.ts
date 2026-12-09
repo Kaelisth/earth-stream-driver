@@ -20,6 +20,7 @@ import {
   type TileStreamStats,
   type TileBuiltResponse,
   type TileErrorResponse,
+  type RoadCenterlineListener,
 } from './types';
 
 interface TileRecord {
@@ -59,6 +60,7 @@ export class TileStream {
   private readonly loaded = new Map<string, TileRecord>();
   private readonly inFlight = new Map<number, InFlightRequest>();
   private readonly failedUntil = new Map<string, number>();
+  private readonly centerlineListeners = new Set<RoadCenterlineListener>();
   private readonly tileSize = tileEdgeInSpawnMetres(TILE_ZOOM);
   private readonly maxInFlight = 6;
 
@@ -90,6 +92,7 @@ export class TileStream {
 
   async initialize(): Promise<void> {
     const generation = ++this.generation;
+    for (const listener of this.centerlineListeners) listener({ type: 'source', mode: this.mode });
     this.ready = false;
     this.lastSignature = '';
     this.clearRequests();
@@ -101,7 +104,8 @@ export class TileStream {
     if (this.mode === 'live') {
       this.detail = '正在解析 OpenFreeMap TileJSON';
       try {
-        this.template = await this.source.resolveTemplate(controller.signal);
+        const resolved = await this.source.resolveTemplate(controller.signal);
+        this.template = resolved.template;
       } catch (error) {
         if (generation !== this.generation) return;
         this.mode = 'mock';
@@ -179,15 +183,17 @@ export class TileStream {
     return this.mode;
   }
 
-  /** Stage-2 read API; no spatial index or collision behaviour is built here. */
   getRoadCenterlineBatches(): RoadCenterlineTile[] {
-    return [...this.loaded.values()].map((record) => ({
-      key: record.key,
-      tile: record.tile,
-      source: record.source,
-      origin: { x: record.group.position.x, z: record.group.position.z },
-      centerlines: record.centerlines,
-    }));
+    return [...this.loaded.values()].map((record) => this.toRoadCenterlineTile(record));
+  }
+
+  subscribeRoadCenterlines(listener: RoadCenterlineListener): () => void {
+    this.centerlineListeners.add(listener);
+    listener({ type: 'source', mode: this.mode });
+    for (const record of this.loaded.values()) {
+      listener({ type: 'load', road: this.toRoadCenterlineTile(record) });
+    }
+    return () => this.centerlineListeners.delete(listener);
   }
 
   dispose(): void {
@@ -298,7 +304,7 @@ export class TileStream {
       const fetched = await this.source.fetchPbf(template, request.tile, request.controller.signal);
       if (this.inFlight.get(request.requestId) !== request) return;
       if (fetched.sourceTile.z !== request.tile.z) {
-        this.detail = `OpenFreeMap z${request.tile.z} 空瓦片 · 使用 z${fetched.sourceTile.z} 父瓦片过度缩放`;
+        this.detail = `逻辑 z${request.tile.z} · 共享 z${fetched.sourceTile.z} 父瓦片过度缩放`;
       }
       this.worker.build({
         type: 'build',
@@ -401,6 +407,18 @@ export class TileStream {
     this.positionRecord(record);
     this.root.add(group);
     this.loaded.set(key, record);
+    const road = this.toRoadCenterlineTile(record);
+    for (const listener of this.centerlineListeners) listener({ type: 'load', road });
+  }
+
+  private toRoadCenterlineTile(record: TileRecord): RoadCenterlineTile {
+    return {
+      key: record.key,
+      tile: record.tile,
+      source: record.source,
+      origin: { x: record.group.position.x, z: record.group.position.z },
+      centerlines: record.centerlines,
+    };
   }
 
   private positionRecord(record: TileRecord): void {
@@ -413,6 +431,7 @@ export class TileStream {
 
   private disposeRecord(record: TileRecord): void {
     this.loaded.delete(record.key);
+    for (const listener of this.centerlineListeners) listener({ type: 'unload', key: record.key });
     record.group.removeFromParent();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
