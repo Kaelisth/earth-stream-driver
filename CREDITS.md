@@ -3,7 +3,7 @@
 ## Low-poly sports coupe
 
 - Source: Kimi design asset library, asset ID `05-V1-0005` — Blue low-poly Skyline-style sports coupe.
-- Included under `public/assets/coupe/` with its original module, geometry, packed textures, orientation metadata, receipt and `THREE-LICENSE.txt`.
+- Included under `public/assets/coupe/` with its original module, geometry, packed textures, orientation metadata and `THREE-LICENSE.txt`.
 - Integration changes: preserved the source hierarchy and loader transforms; added an outer 0.85-scale placement and a 180-degree yaw to match the vehicle's local -Z forward axis.
 - Added independent wheel pivots, headlamp and brake-light state, a SpotLight, contact shadow and opaque high-gloss glass. Disabled transmission to avoid an extra full-scene transmission render pass.
 - `public/assets/coupe/loader.mjs` accepts Base64 text payloads, gzip-encoded responses and payloads already decompressed by the HTTP server.
