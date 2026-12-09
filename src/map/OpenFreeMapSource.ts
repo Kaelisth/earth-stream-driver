@@ -116,7 +116,7 @@ export class OpenFreeMapSource {
         }
       })();
       newEntry.promise.catch(() => {
-        this.parentCache.delete(key);
+        if (this.parentCache.get(key) === newEntry) this.parentCache.delete(key);
       });
       entry = newEntry;
       this.parentCache.set(key, entry);
