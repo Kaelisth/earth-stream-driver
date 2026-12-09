@@ -338,3 +338,65 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   #hud-toggle, .drive-joystick, .boost-button { transition: none; }
 }
+
+
+.hud-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.hud-actions button { min-width: 0; }
+
+#road-debug-toggle {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid rgba(121, 197, 212, 0.45);
+  border-radius: 6px;
+  background: rgba(121, 197, 212, 0.08);
+  color: #9bd5df;
+  cursor: pointer;
+  pointer-events: auto;
+  font-size: 11px;
+  font-weight: 600;
+  transition: background 160ms ease-out, border-color 160ms ease-out;
+}
+
+#road-debug-toggle:hover { background: rgba(121, 197, 212, 0.16); }
+#road-debug-toggle[aria-pressed="true"] { background: rgba(121, 197, 212, 0.22); border-color: #79c5d4; }
+#road-debug-toggle:focus-visible { outline: 2px solid #f1f2ee; outline-offset: 3px; }
+
+.handbrake-button {
+  position: absolute;
+  right: max(34px, calc(env(safe-area-inset-right) + 12px));
+  bottom: max(150px, calc(env(safe-area-inset-bottom) + 130px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 1px solid rgba(237, 240, 237, 0.34);
+  border-radius: 50%;
+  background: rgba(20, 27, 31, 0.58);
+  color: #e3e7e3;
+  pointer-events: auto;
+  touch-action: none;
+  backdrop-filter: blur(8px);
+  transition: background 140ms ease-out, transform 140ms ease-out;
+}
+
+.handbrake-button strong { font-size: 15px; }
+.handbrake-button span { font-size: 9px; }
+.handbrake-button.is-active { background: rgba(121, 197, 212, 0.28); transform: scale(0.96); }
+.handbrake-button:focus-visible { outline: 2px solid #f1f2ee; outline-offset: 4px; }
+
+@media (hover: none) and (pointer: coarse) {
+  #road-debug-toggle { min-height: 44px; }
+}
+
+@media (hover: none) and (pointer: coarse) and (max-height: 500px) {
+  .handbrake-button { width: 64px; height: 64px; bottom: max(120px, calc(env(safe-area-inset-bottom) + 100px)); }
+}

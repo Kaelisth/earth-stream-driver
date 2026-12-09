@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141b1f">
   <link rel="icon" href="data:,">
-  <meta name="description" content="基于 OpenFreeMap 与 Three.js 的真实世界矢量瓦片流式驾驶引擎，阶段一。">
-  <title>真实世界驾驶 · 阶段一</title>
+  <meta name="description" content="基于 OpenFreeMap 与 Three.js 的真实世界矢量瓦片流式驾驶与公共道路物理约束，阶段二。">
+  <title>真实世界驾驶 · 阶段二</title>
 </head>
 <body>
   <main id="scene" aria-label="真实世界三维驾驶场景"></main>
@@ -15,7 +15,7 @@
   <aside id="debug-panel" class="debug-hud" aria-label="流式渲染性能调试 HUD">
     <div class="hud-heading">
       <h1 class="hud-title">EARTH STREAM</h1>
-      <span class="hud-stage">STAGE 01</span>
+      <span class="hud-stage">STAGE 02</span>
     </div>
     <dl class="hud-grid">
       <div class="hud-row"><dt>FPS</dt><dd data-hud="fps">—</dd></div>
@@ -28,14 +28,21 @@
       <div class="hud-row wide"><dt>瓦片状态</dt><dd data-hud="tiles">—</dd></div>
       <div class="hud-row wide"><dt>经纬度</dt><dd data-hud="coordinates">35.65950, 139.70040</dd></div>
       <div class="hud-row wide"><dt>数据源</dt><dd id="source-status" data-hud="source">OSM Connecting</dd></div>
+      <div class="hud-row"><dt>道路等级</dt><dd data-hud="road-class">—</dd></div>
+      <div class="hud-row"><dt>Layer</dt><dd data-hud="road-layer">—</dd></div>
+      <div class="hud-row"><dt>桥隧标记</dt><dd data-hud="road-flags">—</dd></div>
+      <div class="hud-row"><dt>接触状态</dt><dd data-hud="road-contact">—</dd></div>
     </dl>
     <p class="hud-detail" data-hud="detail">正在解析 OpenFreeMap TileJSON</p>
-    <button id="source-toggle" type="button">切换 Mock</button>
+    <div class="hud-actions">
+      <button id="source-toggle" type="button">切换 Mock</button>
+      <button id="road-debug-toggle" type="button" aria-pressed="false">B 道路边界</button>
+    </div>
   </aside>
 
   <div class="drive-help" aria-label="驾驶操作说明">
     <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 方向键驾驶</span>
-    <span><kbd>Shift</kbd> 120 km/h 压测档</span>
+    <span><kbd>Shift</kbd> 高速 · <kbd>Space</kbd> 漂移 · <kbd>R</kbd> 回正</span>
   </div>
   <div class="touch-controls" aria-label="移动端触控驾驶">
     <div class="joystick-control">
@@ -45,6 +52,10 @@
         <span id="drive-knob" class="drive-knob" aria-hidden="true"></span>
       </div>
     </div>
+    <button id="handbrake-button" class="handbrake-button" type="button" aria-pressed="false" aria-label="按住手刹漂移">
+      <strong>漂移</strong>
+      <span>按住手刹</span>
+    </button>
     <button id="boost-button" class="boost-button" type="button" aria-pressed="false" aria-label="按住开启每小时 120 公里高速压测">
       <strong>120</strong>
       <span>km/h · 按住</span>
