@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141b1f">
   <link rel="icon" href="data:,">
-  <meta name="description" content="基于 OpenFreeMap 与 Three.js 的真实世界矢量瓦片流式驾驶与公共道路物理约束，阶段二。">
-  <title>真实世界驾驶 · 阶段二</title>
+  <meta name="description" content="基于 OpenFreeMap 与 Three.js 的风格化真实城市驾驶、道路物理与昼夜街景，阶段三。">
+  <title>真实世界驾驶 · 阶段三</title>
 </head>
 <body>
   <main id="scene" aria-label="真实世界三维驾驶场景"></main>
@@ -15,7 +15,7 @@
   <aside id="debug-panel" class="debug-hud" aria-label="流式渲染性能调试 HUD">
     <div class="hud-heading">
       <h1 class="hud-title">EARTH STREAM</h1>
-      <span class="hud-stage">STAGE 02</span>
+      <span class="hud-stage">STAGE 03</span>
     </div>
     <dl class="hud-grid">
       <div class="hud-row"><dt>FPS</dt><dd data-hud="fps">—</dd></div>
@@ -37,6 +37,9 @@
     <div class="hud-actions">
       <button id="source-toggle" type="button">切换 Mock</button>
       <button id="road-debug-toggle" type="button" aria-pressed="false">B 道路边界</button>
+      <button id="time-toggle" class="visual-button" type="button">T 深夜</button>
+      <button id="wet-toggle" class="visual-button" type="button" aria-pressed="true">湿路 开</button>
+      <button id="quality-toggle" class="visual-button" type="button" aria-pressed="true">High 画质</button>
     </div>
   </aside>
 

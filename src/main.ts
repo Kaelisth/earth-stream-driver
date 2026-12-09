@@ -9,7 +9,9 @@ import { TileStream } from './map/TileStream';
 import { DebugHUD } from './ui/DebugHUD';
 import { TouchControls } from './ui/TouchControls';
 import { RoadDebugView } from './ui/RoadDebugView';
+import type { AtmospherePreset } from './visuals/Atmosphere';
 import { TestVehicle, type VehicleRoadTelemetry } from './vehicle/TestVehicle';
+import { TrafficManager } from './vehicle/TrafficManager';
 
 interface DebugSnapshot {
   fps: number;
@@ -30,13 +32,27 @@ interface DebugSnapshot {
   roadDebugEnabled: boolean;
   roadDebugSegments: number;
   vehicleRoad: VehicleRoadTelemetry;
+  preset: AtmospherePreset;
+  wetRoad: boolean;
+  fast: boolean;
+  street: TileStream['streetStats'];
+  aiCount: number;
+  textures: number;
+  carReady: boolean;
 }
 
 declare global {
   interface Window {
     __STAGE1_READY__?: boolean;
     __STAGE1_DEBUG__?: { snapshot: () => DebugSnapshot };
-    __STAGE2_DEBUG__?: { snapshot: () => DebugSnapshot };
+    __STAGE2_DEBUG__?: {
+      snapshot: () => DebugSnapshot;
+      destroy: () => Promise<{ geometries: number; textures: number }>;
+    };
+    __STAGE3_DEBUG__?: {
+      snapshot: () => DebugSnapshot;
+      destroy: () => Promise<{ geometries: number; textures: number }>;
+    };
   }
 }
 
@@ -52,10 +68,15 @@ function start(): void {
   const vehicle = new TestVehicle();
   const followCamera = new FollowCamera(world.camera);
   const stream = new TileStream(world.scene, origin);
-  const roadIndex = new RoadIndex(stream, origin, (event) => vehicle.handleRoadEvent(event));
+  let traffic: TrafficManager | undefined;
+  const roadIndex = new RoadIndex(stream, origin, (event) => {
+    vehicle.handleRoadEvent(event);
+    traffic?.handleRoadEvent(event);
+  });
   const roadDebug = new RoadDebugView(world.scene, roadIndex, origin);
+  traffic = new TrafficManager(world.scene, roadIndex, origin);
   const hud = new DebugHUD();
-  new TouchControls(vehicle);
+  const touchControls = new TouchControls(vehicle);
 
   world.scene.add(vehicle.object);
   vehicle.syncLocal(origin);
@@ -64,6 +85,38 @@ function start(): void {
   hud.onSourceToggle(() => stream.toggleMode());
   hud.onRoadDebugToggle(() => roadDebug.toggle());
   roadDebug.onChange((enabled) => hud.setRoadDebugEnabled(enabled));
+
+  let preset: AtmospherePreset = 'night';
+  let wetRoad = true;
+  let fast = false;
+  const syncVisualState = (): void => {
+    world.setAtmosphere(preset);
+    world.setQuality(fast);
+    stream.setQuality(fast);
+    stream.setWetRoad(wetRoad);
+    stream.setNightFactor(world.atmosphere.nightFactor.value);
+    vehicle.setNightFactor(world.atmosphere.nightFactor.value);
+    traffic.setQuality(fast);
+    traffic.setNightFactor(world.atmosphere.nightFactor.value);
+    hud.setVisualState({ preset, wetRoad, fast });
+  };
+  const cyclePreset = (): void => {
+    preset = preset === 'night' ? 'dusk' : preset === 'dusk' ? 'day' : 'night';
+    syncVisualState();
+  };
+  hud.onTimeToggle(cyclePreset);
+  hud.onWetToggle(() => {
+    wetRoad = !wetRoad;
+    syncVisualState();
+  });
+  hud.onQualityToggle(() => {
+    fast = !fast;
+    syncVisualState();
+  });
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'KeyT' && !event.repeat) cyclePreset();
+  });
+  syncVisualState();
   void stream.initialize();
 
   const spawnTileKey = tileKey(spawnLocalToTile({ x: 0, z: 0 }, TILE_ZOOM));
@@ -116,12 +169,39 @@ function start(): void {
       ),
       roadIndex: roadIndex.stats,
       parentCache: stream.source.cacheStats,
+      preset,
+      wetRoad,
+      fast,
+      street: stream.streetStats,
+      aiCount: traffic.activeCount,
+      textures: world.renderer.info.memory.textures,
+      carReady: vehicle.assetReady,
       roadDebugEnabled: roadDebug.isEnabled,
       roadDebugSegments: roadDebug.visibleSegmentCount,
       vehicleRoad: vehicle.roadTelemetry,
     }),
   };
-  window.__STAGE2_DEBUG__ = window.__STAGE1_DEBUG__;
+  const destroy = async (): Promise<{ geometries: number; textures: number }> => {
+    disposed = true;
+    cancelAnimationFrame(animationId);
+    touchControls.dispose();
+    roadDebug.dispose();
+    traffic.dispose();
+    await vehicle.dispose();
+    roadIndex.dispose();
+    stream.dispose();
+    world.dispose();
+    return {
+      geometries: world.renderer.info.memory.geometries,
+      textures: world.renderer.info.memory.textures,
+    };
+  };
+  const debugApi = { snapshot: window.__STAGE1_DEBUG__.snapshot, destroy };
+  window.__STAGE2_DEBUG__ = debugApi;
+  window.__STAGE3_DEBUG__ = debugApi;
+  window.__STAGE1_DEBUG__ = debugApi;
+  let disposed = false;
+  let animationId = 0;
 
   const animate = (now: number): void => {
     const deltaSeconds = Math.min(0.05, Math.max(0, (now - previousTime) / 1000));
@@ -146,6 +226,7 @@ function start(): void {
     world.ground.position.z = vehicle.object.position.z;
     stream.update(vehicle.worldPosition, vehicle.forward, vehicle.velocity.length());
     roadDebug.update(vehicle.worldPosition, vehicle.currentLayer, now, originDelta !== null);
+    traffic.update(deltaSeconds, vehicle.worldPosition);
     world.render();
 
     fpsFrames += 1;
@@ -156,7 +237,7 @@ function start(): void {
     }
     updateHud(now);
     window.__STAGE1_READY__ = true;
-    requestAnimationFrame(animate);
+    if (!disposed) animationId = requestAnimationFrame(animate);
   };
 
   window.addEventListener('resize', () => world.resize());
