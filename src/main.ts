@@ -2,14 +2,18 @@ import './style.css';
 import { FollowCamera } from './core/FollowCamera';
 import { OriginManager } from './core/OriginManager';
 import { WorldScene } from './core/Scene';
-import { spawnLocalToLonLat } from './core/coordinates';
+import { spawnLocalToLonLat, spawnLocalToTile, tileKey } from './core/coordinates';
+import { RoadIndex } from './map/RoadIndex';
+import { TILE_ZOOM } from './map/types';
 import { TileStream } from './map/TileStream';
 import { DebugHUD } from './ui/DebugHUD';
 import { TouchControls } from './ui/TouchControls';
-import { TestVehicle } from './vehicle/TestVehicle';
+import { RoadDebugView } from './ui/RoadDebugView';
+import { TestVehicle, type VehicleRoadTelemetry } from './vehicle/TestVehicle';
 
 interface DebugSnapshot {
   fps: number;
+  speedKmh: number;
   drawCalls: number;
   triangles: number;
   geometries: number;
@@ -21,12 +25,18 @@ interface DebugSnapshot {
   tiles: ReturnType<TileStream['getStats']>;
   roadBatches: number;
   roadCenterlines: number;
+  roadIndex: RoadIndex['stats'];
+  parentCache: TileStream['source']['cacheStats'];
+  roadDebugEnabled: boolean;
+  roadDebugSegments: number;
+  vehicleRoad: VehicleRoadTelemetry;
 }
 
 declare global {
   interface Window {
     __STAGE1_READY__?: boolean;
     __STAGE1_DEBUG__?: { snapshot: () => DebugSnapshot };
+    __STAGE2_DEBUG__?: { snapshot: () => DebugSnapshot };
   }
 }
 
@@ -42,6 +52,8 @@ function start(): void {
   const vehicle = new TestVehicle();
   const followCamera = new FollowCamera(world.camera);
   const stream = new TileStream(world.scene, origin);
+  const roadIndex = new RoadIndex(stream, origin, (event) => vehicle.handleRoadEvent(event));
+  const roadDebug = new RoadDebugView(world.scene, roadIndex, origin);
   const hud = new DebugHUD();
   new TouchControls(vehicle);
 
@@ -50,7 +62,12 @@ function start(): void {
   followCamera.snap(vehicle.object.position, vehicle.forward);
   stream.update(vehicle.worldPosition, vehicle.forward, 0);
   hud.onSourceToggle(() => stream.toggleMode());
+  hud.onRoadDebugToggle(() => roadDebug.toggle());
+  roadDebug.onChange((enabled) => hud.setRoadDebugEnabled(enabled));
   void stream.initialize();
+
+  const spawnTileKey = tileKey(spawnLocalToTile({ x: 0, z: 0 }, TILE_ZOOM));
+  let spawnSnapped = false;
 
   let previousTime = performance.now();
   let fpsWindowStart = previousTime;
@@ -75,12 +92,14 @@ function start(): void {
       detail: stream.statusDetail,
       mode: stream.currentMode,
       originShifts: origin.shiftCount,
+      road: vehicle.roadTelemetry,
     });
   };
 
   window.__STAGE1_DEBUG__ = {
     snapshot: () => ({
       fps,
+      speedKmh: vehicle.speedKmh,
       drawCalls: world.renderer.info.render.calls,
       triangles: world.renderer.info.render.triangles,
       geometries: world.renderer.info.memory.geometries,
@@ -95,13 +114,26 @@ function start(): void {
         (sum, batch) => sum + batch.centerlines.widths.length,
         0,
       ),
+      roadIndex: roadIndex.stats,
+      parentCache: stream.source.cacheStats,
+      roadDebugEnabled: roadDebug.isEnabled,
+      roadDebugSegments: roadDebug.visibleSegmentCount,
+      vehicleRoad: vehicle.roadTelemetry,
     }),
   };
+  window.__STAGE2_DEBUG__ = window.__STAGE1_DEBUG__;
 
   const animate = (now: number): void => {
     const deltaSeconds = Math.min(0.05, Math.max(0, (now - previousTime) / 1000));
     previousTime = now;
-    vehicle.update(deltaSeconds);
+    if (!spawnSnapped && roadIndex.hasTile(spawnTileKey)) {
+      spawnSnapped = vehicle.snapToNearestRoad(roadIndex);
+      if (spawnSnapped) {
+        vehicle.syncLocal(origin);
+        followCamera.snap(vehicle.object.position, vehicle.forward);
+      }
+    }
+    vehicle.update(deltaSeconds, roadIndex);
 
     const originDelta = origin.update(vehicle.worldPosition);
     if (originDelta) {
@@ -109,10 +141,11 @@ function start(): void {
       followCamera.rebase(originDelta);
     }
     vehicle.syncLocal(origin);
-    followCamera.update(vehicle.object.position, vehicle.forward, deltaSeconds);
+    followCamera.update(vehicle.object.position, vehicle.forward, deltaSeconds, vehicle.velocity.length());
     world.ground.position.x = vehicle.object.position.x;
     world.ground.position.z = vehicle.object.position.z;
-    stream.update(vehicle.worldPosition, vehicle.forward, Math.abs(vehicle.speed));
+    stream.update(vehicle.worldPosition, vehicle.forward, vehicle.velocity.length());
+    roadDebug.update(vehicle.worldPosition, vehicle.currentLayer, now, originDelta !== null);
     world.render();
 
     fpsFrames += 1;

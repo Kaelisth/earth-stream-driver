@@ -1,4 +1,6 @@
 import type { TileStreamStats } from '../map/types';
+import { ROAD_FLAG_BRIDGE, ROAD_FLAG_ONEWAY, ROAD_FLAG_TUNNEL } from '../map/types';
+import type { VehicleRoadTelemetry } from '../vehicle/TestVehicle';
 
 export interface HUDFrame {
   fps: number;
@@ -13,16 +15,19 @@ export interface HUDFrame {
   detail: string;
   mode: 'live' | 'mock';
   originShifts: number;
+  road: VehicleRoadTelemetry;
 }
 
 export class DebugHUD {
   private readonly button: HTMLButtonElement;
+  private readonly debugButton: HTMLButtonElement;
   private readonly panel: HTMLElement;
   private readonly visibilityButton: HTMLButtonElement;
   private readonly fields = new Map<string, HTMLElement>();
 
   constructor() {
     this.button = this.required<HTMLButtonElement>('source-toggle');
+    this.debugButton = this.required<HTMLButtonElement>('road-debug-toggle');
     this.panel = this.required<HTMLElement>('debug-panel');
     this.visibilityButton = this.required<HTMLButtonElement>('hud-toggle');
     this.visibilityButton.addEventListener('click', () => {
@@ -45,6 +50,18 @@ export class DebugHUD {
     });
   }
 
+  onRoadDebugToggle(handler: () => void): void {
+    this.debugButton.addEventListener('click', () => {
+      handler();
+      this.debugButton.blur();
+    });
+  }
+
+  setRoadDebugEnabled(enabled: boolean): void {
+    this.debugButton.setAttribute('aria-pressed', String(enabled));
+    this.debugButton.textContent = enabled ? 'B 隐藏道路边界' : 'B 道路边界';
+  }
+
   update(frame: HUDFrame): void {
     this.text('fps', frame.fps.toFixed(0));
     this.text('calls', String(frame.drawCalls));
@@ -58,6 +75,15 @@ export class DebugHUD {
     this.text('source', frame.sourceLabel);
     this.text('origin', `${frame.originShifts} 次`);
     this.text('detail', frame.detail);
+    this.text('road-class', frame.road.className);
+    this.text('road-layer', frame.road.layer === null ? '—' : String(frame.road.layer));
+    const flags = [
+      frame.road.flags & ROAD_FLAG_ONEWAY ? '单行' : '',
+      frame.road.flags & ROAD_FLAG_BRIDGE ? '桥梁' : '',
+      frame.road.flags & ROAD_FLAG_TUNNEL ? '隧道' : '',
+    ].filter(Boolean).join(' · ');
+    this.text('road-flags', flags || '普通');
+    this.text('road-contact', frame.road.recovering ? '平滑回正中' : frame.road.scraping ? '贴边滑行' : '走廊内');
     this.button.textContent = frame.mode === 'live' ? '切换 Mock' : '切换 OSM';
     const status = document.getElementById('source-status');
     status?.classList.toggle('is-mock', frame.mode === 'mock');
