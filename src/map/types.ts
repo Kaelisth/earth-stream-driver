@@ -42,6 +42,13 @@ export interface RoadCenterlineTile {
   centerlines: RoadCenterlineBatch;
 }
 
+export type RoadCenterlineEvent =
+  | { type: 'load'; road: RoadCenterlineTile }
+  | { type: 'unload'; key: string }
+  | { type: 'source'; mode: TileSource };
+
+export type RoadCenterlineListener = (event: RoadCenterlineEvent) => void;
+
 export interface BuiltTilePayload {
   tile: TileCoord;
   source: TileSource;

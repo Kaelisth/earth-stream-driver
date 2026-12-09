@@ -14,6 +14,22 @@ const workerScope = self as unknown as {
 };
 
 const cancelled = new Set<number>();
+const completed = new Set<number>();
+const MAX_TRACKED_REQUESTS = 128;
+
+function trimSet(values: Set<number>): void {
+  while (values.size > MAX_TRACKED_REQUESTS) {
+    const oldest = values.values().next().value as number | undefined;
+    if (oldest === undefined) break;
+    values.delete(oldest);
+  }
+}
+
+function finishRequest(requestId: number): void {
+  cancelled.delete(requestId);
+  completed.add(requestId);
+  trimSet(completed);
+}
 
 function transferableBuffers(payload: BuiltTilePayload): ArrayBuffer[] {
   const buffers = new Set<ArrayBuffer>();
@@ -40,7 +56,12 @@ function transferableBuffers(payload: BuiltTilePayload): ArrayBuffer[] {
 workerScope.onmessage = (event): void => {
   const request = event.data;
   if (request.type === 'cancel') {
-    cancelled.add(request.requestId);
+    // A cancel can arrive after a synchronous build has already completed.
+    // Tracking completions prevents those IDs from becoming permanent garbage.
+    if (!completed.has(request.requestId)) {
+      cancelled.add(request.requestId);
+      trimSet(cancelled);
+    }
     return;
   }
 
@@ -61,6 +82,7 @@ workerScope.onmessage = (event): void => {
       return;
     }
     const response: TileBuiltResponse = { type: 'built', requestId: request.requestId, payload };
+    finishRequest(request.requestId);
     workerScope.postMessage(response, transferableBuffers(payload));
   } catch (error) {
     const response: TileErrorResponse = {
@@ -68,6 +90,7 @@ workerScope.onmessage = (event): void => {
       requestId: request.requestId,
       message: error instanceof Error ? error.message : String(error),
     };
+    finishRequest(request.requestId);
     workerScope.postMessage(response);
   }
 };
