@@ -7,6 +7,7 @@ import type {
 import { ROAD_CLASS_IDS } from './types';
 import { tileNorthWestInSpawnLocal } from '../core/coordinates';
 import { roadColor, roadElevation, roadWidth } from './roadStyle';
+import { StreetInstanceCollector } from '../workers/streetInstances';
 import {
   appendExtrudedPolygon,
   appendRoadRibbon,
@@ -46,10 +47,11 @@ function mockRoadClass(index: number): PublicRoadClass {
 export function buildMockTile(tile: TileCoord, tileSize: number): BuiltTilePayload {
   const started = performance.now();
   const buildings = new MeshBuilder();
-  const roads = new MeshBuilder();
+  const roads = new MeshBuilder(true);
   const water = new MeshBuilder();
   const parks = new MeshBuilder();
   const centerlines = new RoadCenterlineCollector();
+  const street = new StreetInstanceCollector();
   const spacing = 128;
   const tileNorthWest = tileNorthWestInSpawnLocal(tile);
   // Align the deterministic grid to the spawn origin, so (0, 0) is an intersection.
@@ -64,6 +66,7 @@ export function buildMockTile(tile: TileCoord, tileSize: number): BuiltTilePaylo
       ? [{ x: coordinate - globalX, z: 0 }, { x: coordinate - globalX, z: tileSize }]
       : [{ x: 0, z: coordinate - globalZ }, { x: tileSize, z: coordinate - globalZ }];
     const y = roadElevation(roadClass, 0, vertical ? 0.001 : 0);
+    street.addRoad(points, roadWidth(roadClass), ROAD_CLASS_IDS[roadClass], 0, y);
     appendRoadRibbon(
       roads,
       centerlines,
@@ -117,6 +120,7 @@ export function buildMockTile(tile: TileCoord, tileSize: number): BuiltTilePaylo
       }
       if (surfaceType === 4 || surfaceType === 9) {
         appendTopPolygon(parks, [clipped], -0.025, [0.37, 0.48, 0.39]);
+        street.addPark([clipped], seed);
         continue;
       }
 
@@ -144,6 +148,7 @@ export function buildMockTile(tile: TileCoord, tileSize: number): BuiltTilePaylo
     tile,
     source: 'mock',
     meshes,
+    instances: street.toPayload(),
     centerlines: centerlines.toPayload(),
     stats: {
       decodeMs: performance.now() - started,

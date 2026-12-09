@@ -13,6 +13,7 @@ import {
   ROAD_FLAG_TUNNEL,
 } from '../map/types';
 import { isPublicRoadClass, roadColor, roadElevation, roadWidth } from '../map/roadStyle';
+import { StreetInstanceCollector } from './streetInstances';
 import {
   appendExtrudedPolygon,
   appendRoadRibbon,
@@ -65,10 +66,11 @@ export function decodeVectorTile(
   };
   const vectorTile = new VectorTile(new PbfReader(new Uint8Array(pbf)));
   const buildings = new MeshBuilder();
-  const roads = new MeshBuilder();
+  const roads = new MeshBuilder(true);
   const water = new MeshBuilder();
   const parks = new MeshBuilder();
   const centerlines = new RoadCenterlineCollector();
+  const street = new StreetInstanceCollector();
   let buildingCount = 0;
 
   const buildingLayer = vectorTile.layers.building;
@@ -125,6 +127,7 @@ export function decodeVectorTile(
         : feature.id >>> 0;
       const lines = prepareLines(feature.loadGeometry(), transportation.extent, tileSize, transform);
       for (const line of lines) {
+        street.addRoad(line, width, ROAD_CLASS_IDS[roadClass], layer, y);
         appendRoadRibbon(roads, centerlines, line, width, y, roadColor(roadClass), tileSize, {
           width,
           layer,
@@ -157,6 +160,10 @@ export function decodeVectorTile(
       const y = layerName === 'park' ? -0.025 : -0.05;
       for (const polygon of preparePolygons(feature.loadGeometry(), layer.extent, tileSize, transform)) {
         appendTopPolygon(parks, polygon, y, color);
+        const className = String(feature.properties.class ?? feature.properties.subclass ?? '');
+        if (layerName === 'park' || /wood|grass|forest/.test(className)) {
+          street.addPark(polygon, hashNumbers(feature.id ?? index, layerName === 'park' ? 17 : 31));
+        }
       }
     }
   };
@@ -177,6 +184,7 @@ export function decodeVectorTile(
     tile,
     source: 'live',
     meshes,
+    instances: street.toPayload(),
     centerlines: centerlines.toPayload(),
     stats: {
       decodeMs: performance.now() - started,

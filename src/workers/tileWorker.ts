@@ -42,6 +42,10 @@ function transferableBuffers(payload: BuiltTilePayload): ArrayBuffer[] {
     add(mesh.normals);
     add(mesh.colors);
     add(mesh.indices);
+    if (mesh.uvs) add(mesh.uvs);
+  }
+  for (const batch of Object.values(payload.instances)) {
+    if (batch) add(batch.data);
   }
   add(payload.centerlines.positions);
   add(payload.centerlines.ranges);
