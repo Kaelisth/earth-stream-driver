@@ -7,8 +7,9 @@ import {
 } from '../core/coordinates';
 import type { OriginManager } from '../core/OriginManager';
 import { TileWorkerClient } from '../workers/tileWorkerClient';
-import { createTileMaterials, type TileMaterials } from './materials';
+import { createTileMaterials, type MaterialEffects, type TileMaterials } from './materials';
 import { OpenFreeMapSource } from './OpenFreeMapSource';
+import { StreetView, type StreetStats } from '../visuals/StreetView';
 import {
   TILE_ZOOM,
   type BuiltTilePayload,
@@ -56,6 +57,8 @@ export class TileStream {
   private readonly origin: OriginManager;
   private readonly worker: TileWorkerClient;
   private readonly materials: TileMaterials;
+  private readonly effects: MaterialEffects;
+  private readonly street = new StreetView();
   private readonly sharedMaterials: Set<THREE.Material>;
   private readonly loaded = new Map<string, TileRecord>();
   private readonly inFlight = new Map<number, InFlightRequest>();
@@ -81,7 +84,9 @@ export class TileStream {
     this.scene = scene;
     this.origin = origin;
     this.root.name = 'streamed-tiles';
-    this.materials = createTileMaterials();
+    const createdMaterials = createTileMaterials();
+    this.materials = createdMaterials.materials;
+    this.effects = createdMaterials.effects;
     this.sharedMaterials = new Set(Object.values(this.materials));
     this.worker = new TileWorkerClient(
       (response) => this.handleBuilt(response),
@@ -183,6 +188,34 @@ export class TileStream {
     return this.mode;
   }
 
+  setWetRoad(enabled: boolean): void {
+    this.effects.roadUniforms.uWet.value = enabled ? 1 : 0;
+  }
+
+  setQuality(fast: boolean): void {
+    this.effects.roadUniforms.uFast.value = fast ? 1 : 0;
+    this.materials.roads.normalScale.setScalar(fast ? 0 : 0.62);
+    this.street.setQuality(fast);
+  }
+
+  setNightFactor(factor: number): void {
+    this.effects.buildingUniforms.uNightFactor.value = factor;
+    this.street.setNightFactor(factor);
+  }
+
+  get streetStats(): StreetStats {
+    const stats: StreetStats = { lamps: 0, trees: 0, bushes: 0 };
+    for (const record of this.loaded.values()) {
+      const counts = record.group.userData.streetCounts as StreetStats | undefined;
+      if (counts) {
+        stats.lamps += counts.lamps;
+        stats.trees += counts.trees;
+        stats.bushes += counts.bushes;
+      }
+    }
+    return stats;
+  }
+
   getRoadCenterlineBatches(): RoadCenterlineTile[] {
     return [...this.loaded.values()].map((record) => this.toRoadCenterlineTile(record));
   }
@@ -203,7 +236,9 @@ export class TileStream {
     this.worker.dispose();
     this.clearTiles();
     this.root.removeFromParent();
+    this.street.dispose();
     for (const material of this.sharedMaterials) material.dispose();
+    for (const texture of this.effects.textures) texture.dispose();
   }
 
   private predictedTile(): TileCoord | null {
@@ -384,6 +419,7 @@ export class TileStream {
       geometry.setAttribute('position', new THREE.BufferAttribute(meshPayload.positions, 3));
       geometry.setAttribute('normal', new THREE.BufferAttribute(meshPayload.normals, 3));
       geometry.setAttribute('color', new THREE.BufferAttribute(meshPayload.colors, 3));
+      if (meshPayload.uvs) geometry.setAttribute('uv', new THREE.BufferAttribute(meshPayload.uvs, 2));
       geometry.setIndex(new THREE.BufferAttribute(meshPayload.indices, 1));
       geometry.boundingSphere = new THREE.Sphere(
         new THREE.Vector3(this.tileSize / 2, 120, this.tileSize / 2),
@@ -396,14 +432,7 @@ export class TileStream {
       group.add(mesh);
     }
 
-    const record: TileRecord = {
-      key,
-      tile: payload.tile,
-      source: payload.source,
-      group,
-      originInSpawn,
-      centerlines: payload.centerlines,
-    };
+    this.street.attach(group, payload.instances);
     this.positionRecord(record);
     this.root.add(group);
     this.loaded.set(key, record);
@@ -432,11 +461,12 @@ export class TileStream {
   private disposeRecord(record: TileRecord): void {
     this.loaded.delete(record.key);
     for (const listener of this.centerlineListeners) listener({ type: 'unload', key: record.key });
+    this.street.releaseGroup(record.group);
     record.group.removeFromParent();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     record.group.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
+      if (!(object instanceof THREE.Mesh) || object.userData.sharedResource) return;
       geometries.add(object.geometry);
       const meshMaterials = Array.isArray(object.material) ? object.material : [object.material];
       for (const material of meshMaterials) {
