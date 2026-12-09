@@ -11,9 +11,11 @@ export class TouchControls {
   private readonly joystick = required<HTMLDivElement>('drive-joystick');
   private readonly knob = required<HTMLSpanElement>('drive-knob');
   private readonly boostButton = required<HTMLButtonElement>('boost-button');
+  private readonly handbrakeButton = required<HTMLButtonElement>('handbrake-button');
   private joystickPointer: number | null = null;
   private joystickRect: DOMRect | null = null;
   private readonly boostPointers = new Set<number>();
+  private readonly handbrakePointers = new Set<number>();
   private boostKeyActive = false;
 
   constructor(vehicle: TestVehicle) {
@@ -31,6 +33,11 @@ export class TouchControls {
     this.boostButton.addEventListener('keyup', this.onBoostKeyUp);
     this.boostButton.addEventListener('blur', this.onBoostBlur);
     this.boostButton.addEventListener('contextmenu', this.preventContextMenu);
+    this.handbrakeButton.addEventListener('pointerdown', this.onHandbrakeDown);
+    this.handbrakeButton.addEventListener('pointerup', this.onHandbrakeUp);
+    this.handbrakeButton.addEventListener('pointercancel', this.onHandbrakeUp);
+    this.handbrakeButton.addEventListener('lostpointercapture', this.onHandbrakeUp);
+    this.handbrakeButton.addEventListener('contextmenu', this.preventContextMenu);
     this.joystick.addEventListener('contextmenu', this.preventContextMenu);
     window.addEventListener('blur', this.onWindowBlur);
   }
@@ -49,6 +56,11 @@ export class TouchControls {
     this.boostButton.removeEventListener('keyup', this.onBoostKeyUp);
     this.boostButton.removeEventListener('blur', this.onBoostBlur);
     this.boostButton.removeEventListener('contextmenu', this.preventContextMenu);
+    this.handbrakeButton.removeEventListener('pointerdown', this.onHandbrakeDown);
+    this.handbrakeButton.removeEventListener('pointerup', this.onHandbrakeUp);
+    this.handbrakeButton.removeEventListener('pointercancel', this.onHandbrakeUp);
+    this.handbrakeButton.removeEventListener('lostpointercapture', this.onHandbrakeUp);
+    this.handbrakeButton.removeEventListener('contextmenu', this.preventContextMenu);
     this.joystick.removeEventListener('contextmenu', this.preventContextMenu);
     window.removeEventListener('blur', this.onWindowBlur);
     this.reset();
@@ -139,6 +151,25 @@ export class TouchControls {
   private readonly onWindowBlur = (): void => this.reset();
   private readonly preventContextMenu = (event: Event): void => event.preventDefault();
 
+  private readonly onHandbrakeDown = (event: PointerEvent): void => {
+    event.preventDefault();
+    this.handbrakePointers.add(event.pointerId);
+    this.handbrakeButton.setPointerCapture(event.pointerId);
+    this.syncHandbrake();
+  };
+
+  private readonly onHandbrakeUp = (event: PointerEvent): void => {
+    this.handbrakePointers.delete(event.pointerId);
+    this.syncHandbrake();
+  };
+
+  private syncHandbrake(): void {
+    const active = this.handbrakePointers.size > 0;
+    this.vehicle.setTouchHandbrake(active);
+    this.handbrakeButton.classList.toggle('is-active', active);
+    this.handbrakeButton.setAttribute('aria-pressed', String(active));
+  }
+
   private syncBoost(): void {
     const active = this.boostPointers.size > 0 || this.boostKeyActive;
     this.vehicle.setTouchHighSpeed(active);
@@ -150,10 +181,12 @@ export class TouchControls {
     this.joystickPointer = null;
     this.joystickRect = null;
     this.boostPointers.clear();
+    this.handbrakePointers.clear();
     this.boostKeyActive = false;
     this.joystick.classList.remove('is-active');
     this.knob.style.transform = 'translate3d(0, 0, 0)';
     this.vehicle.setTouchInput(0, 0);
     this.syncBoost();
+    this.syncHandbrake();
   }
 }
