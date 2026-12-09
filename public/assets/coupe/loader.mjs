@@ -2,12 +2,33 @@
 // Resource sharing is opt-in: shared geometry/textures must be treated as read-only.
 const pools = new WeakMap();
 let manifestPromise;
+async function encodedText(url) {
+  const manifestResponse = await fetch(`${url}.chunks.json`);
+  if (manifestResponse.ok) {
+    const manifest = await manifestResponse.json();
+    const chunks = [];
+    for (let index = 1; index <= manifest.chunks; index += 1) {
+      const volume = String(index).padStart(3, '0');
+      const parts = manifest.parts?.[index] ?? 1;
+      for (let part = 1; part <= parts; part += 1) {
+        const suffix = part === 1 ? volume : `${volume}.${String(part).padStart(3, '0')}`;
+        const response = await fetch(`${url}.b64.${suffix}`);
+        if (!response.ok) throw new Error(`Asset resource ${response.status}: ${url}.b64.${suffix}`);
+        chunks.push(await response.text());
+      }
+    }
+    return chunks.join('');
+  }
+  const response = await fetch(`${url}.b64`);
+  if (!response.ok) return null;
+  return response.text();
+}
+
 async function unzip(url) {
   let compressed;
-  const encodedResponse = await fetch(`${url}.b64`);
-  if (encodedResponse.ok) {
-    const encoded = await encodedResponse.text();
-    const binary = atob(encoded.trim());
+  const encoded = await encodedText(url);
+  if (encoded !== null) {
+    const binary = atob(encoded.replace(/^\s*\d+\t/gm, '').trim());
     compressed = new Uint8Array(binary.length);
     for (let index = 0; index < binary.length; index += 1) compressed[index] = binary.charCodeAt(index);
   } else {
