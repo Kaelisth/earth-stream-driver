@@ -432,6 +432,14 @@ export class TileStream {
       group.add(mesh);
     }
 
+    const record: TileRecord = {
+      key,
+      tile: payload.tile,
+      source: payload.source,
+      group,
+      originInSpawn,
+      centerlines: payload.centerlines,
+    };
     this.street.attach(group, payload.instances);
     this.positionRecord(record);
     this.root.add(group);
