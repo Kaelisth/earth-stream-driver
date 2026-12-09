@@ -1,0 +1,24 @@
+{
+  "name": "earth-stream-stage-1",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "earcut": "^3.2.4",
+    "pbf": "^5.2.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/earcut": "^3.0.0",
+    "@types/three": "^0.180.0",
+    "typescript": "^7.0.2",
+    "vite": "^7.3.8"
+  }
+}
