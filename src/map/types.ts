@@ -14,6 +14,7 @@ export interface MeshPayload {
   normals: Float32Array;
   colors: Float32Array;
   indices: Uint32Array;
+  uvs?: Float32Array;
 }
 
 export type TileMeshes = Partial<Record<MeshKind, MeshPayload>>;
@@ -49,10 +50,23 @@ export type RoadCenterlineEvent =
 
 export type RoadCenterlineListener = (event: RoadCenterlineEvent) => void;
 
+export interface StreetInstanceBatch {
+  /** xyz position, xyz scale, Y rotation, rgb colour: 10 floats per instance. */
+  data: Float32Array;
+  count: number;
+}
+
+export interface StreetInstancePayload {
+  lamps?: StreetInstanceBatch;
+  trees?: StreetInstanceBatch;
+  bushes?: StreetInstanceBatch;
+}
+
 export interface BuiltTilePayload {
   tile: TileCoord;
   source: TileSource;
   meshes: TileMeshes;
+  instances: StreetInstancePayload;
   centerlines: RoadCenterlineBatch;
   stats: {
     decodeMs: number;

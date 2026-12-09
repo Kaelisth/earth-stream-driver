@@ -204,16 +204,20 @@ export class MeshBuilder {
   readonly normals: number[] = [];
   readonly colors: number[] = [];
   readonly indices: number[] = [];
+  readonly uvs: number[] = [];
+
+  constructor(private readonly withUvs = false) {}
 
   get empty(): boolean {
     return this.indices.length === 0;
   }
 
-  addVertex(point: PlanePoint, y: number, normal: Rgb, color: Rgb): number {
+  addVertex(point: PlanePoint, y: number, normal: Rgb, color: Rgb, uv?: readonly [number, number]): number {
     const index = this.positions.length / 3;
     this.positions.push(point.x, y, point.z);
     this.normals.push(...normal);
     this.colors.push(...color);
+    if (this.withUvs) this.uvs.push(...(uv ?? [0, 0]));
     return index;
   }
 
@@ -227,6 +231,7 @@ export class MeshBuilder {
       normals: new Float32Array(this.normals),
       colors: new Float32Array(this.colors),
       indices: new Uint32Array(this.indices),
+      uvs: this.withUvs ? new Float32Array(this.uvs) : undefined,
     };
   }
 }
@@ -236,6 +241,7 @@ export function appendTopPolygon(
   polygon: PolygonWithHoles,
   y: number,
   color: Rgb,
+  uvMapper?: (point: PlanePoint) => readonly [number, number],
 ): void {
   const flat: number[] = [];
   const holes: number[] = [];
@@ -253,7 +259,7 @@ export function appendTopPolygon(
 
   const triangles = earcut(flat, holes.length > 0 ? holes : undefined, 2);
   const base = builder.positions.length / 3;
-  for (const point of points) builder.addVertex(point, y, [0, 1, 0], color);
+  for (const point of points) builder.addVertex(point, y, [0, 1, 0], color, uvMapper?.(point));
   for (let index = 0; index < triangles.length; index += 3) {
     const ia = triangles[index];
     const ib = triangles[index + 1];
@@ -273,9 +279,10 @@ export function appendExtrudedPolygon(
   bottomY: number,
   topY: number,
   baseColor: Rgb,
+  uvMapper?: (point: PlanePoint) => readonly [number, number],
 ): void {
   if (topY <= bottomY + 0.1) return;
-  appendTopPolygon(builder, polygon, topY, baseColor);
+  appendTopPolygon(builder, polygon, topY, baseColor, uvMapper);
 
   const bottomColor: Rgb = [baseColor[0] * 0.46, baseColor[1] * 0.46, baseColor[2] * 0.46];
   const topColor: Rgb = [baseColor[0] * 0.94, baseColor[1] * 0.94, baseColor[2] * 0.94];
@@ -288,10 +295,10 @@ export function appendExtrudedPolygon(
       const length = Math.hypot(dx, dz);
       if (length < EPSILON) continue;
       const normal: Rgb = [dz / length, 0, -dx / length];
-      const bottomA = builder.addVertex(a, bottomY, normal, bottomColor);
-      const bottomB = builder.addVertex(b, bottomY, normal, bottomColor);
-      const topB = builder.addVertex(b, topY, normal, topColor);
-      const topA = builder.addVertex(a, topY, normal, topColor);
+      const bottomA = builder.addVertex(a, bottomY, normal, bottomColor, uvMapper?.(a));
+      const bottomB = builder.addVertex(b, bottomY, normal, bottomColor, uvMapper?.(b));
+      const topB = builder.addVertex(b, topY, normal, topColor, uvMapper?.(b));
+      const topA = builder.addVertex(a, topY, normal, topColor, uvMapper?.(a));
       builder.addTriangle(bottomA, topB, bottomB);
       builder.addTriangle(bottomA, topA, topB);
     }
@@ -362,11 +369,13 @@ export function appendRoadRibbon(
   const left: PlanePoint[] = [];
   const right: PlanePoint[] = [];
   const segmentNormals: PlanePoint[] = [];
+  const cumulative = [0];
   for (let index = 0; index < points.length - 1; index += 1) {
     const dx = points[index + 1].x - points[index].x;
     const dz = points[index + 1].z - points[index].z;
     const length = Math.max(EPSILON, Math.hypot(dx, dz));
     segmentNormals.push({ x: -dz / length, z: dx / length });
+    cumulative.push(cumulative[index] + length);
   }
 
   for (let index = 0; index < points.length; index += 1) {
@@ -390,6 +399,43 @@ export function appendRoadRibbon(
 
   for (let index = 0; index < points.length - 1; index += 1) {
     const quad = clipPolygonRing([left[index], left[index + 1], right[index + 1], right[index]], tileSize);
-    if (quad.length >= 3) appendTopPolygon(builder, [quad], y, color);
+    const start = points[index];
+    const dx = points[index + 1].x - start.x;
+    const dz = points[index + 1].z - start.z;
+    const lengthSquared = Math.max(EPSILON, dx * dx + dz * dz);
+    const segmentLength = Math.sqrt(lengthSquared);
+    const normal = segmentNormals[index];
+    if (quad.length >= 3) {
+      appendTopPolygon(builder, [quad], y, color, (point) => {
+        const along = ((point.x - start.x) * dx + (point.z - start.z) * dz) / lengthSquared;
+        const lateral = ((point.x - start.x) * normal.x + (point.z - start.z) * normal.z) / width + 0.5;
+        return [lateral, (cumulative[index] + along * segmentLength) / 4];
+      });
+    }
+
+    const guardrail = metadata.classId <= 2 || (metadata.flags & 2) !== 0;
+    if (metadata.classId <= 5) {
+      const detailWidth = guardrail ? 0.24 : 0.18;
+      const detailHeight = guardrail ? 0.58 : 0.15;
+      const detailColor: Rgb = guardrail ? [0.48, 0.52, 0.55] : [0.52, 0.52, 0.49];
+      for (const side of [-1, 1]) {
+        const offset = side * (halfWidth + detailWidth * 0.65);
+        const ax = start.x + normal.x * offset;
+        const az = start.z + normal.z * offset;
+        const bx = points[index + 1].x + normal.x * offset;
+        const bz = points[index + 1].z + normal.z * offset;
+        const tx = dx / segmentLength * detailWidth / 2;
+        const tz = dz / segmentLength * detailWidth / 2;
+        const detailQuad = clipPolygonRing([
+          { x: ax - tx, z: az - tz },
+          { x: bx - tx, z: bz - tz },
+          { x: bx + tx, z: bz + tz },
+          { x: ax + tx, z: az + tz },
+        ], tileSize);
+        if (detailQuad.length >= 3) {
+          appendExtrudedPolygon(builder, [detailQuad], y, y + detailHeight, detailColor, () => [-2, -2]);
+        }
+      }
+    }
   }
 }
